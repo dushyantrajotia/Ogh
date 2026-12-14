@@ -7,6 +7,10 @@ Notable user-visible changes are recorded here. The format follows
 
 ### Added
 
+- Added Windows native desktop capture and single-encode multi-destination
+  RTMP/RTMPS streaming (`WindowsMediaBackend`, `WindowsDeviceCatalog`,
+  `FfmpegSingleEncodeSession`, `DesktopPauseSlate`, and live preview rendering
+  in `:desktopApp`).
 - Added the `:desktopApp` Compose Multiplatform (JVM) desktop application
   foundation sharing `shared/` UI, navigation, JSON codecs,
   `PlatformCapabilities`, and the `PlatformMediaBackend` interface, with

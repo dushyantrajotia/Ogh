@@ -1,5 +1,6 @@
 package org.aossie.ogh.desktop
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,9 +11,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.ogh.shared.domain.PlatformCapabilities
 import com.ogh.shared.ui.AboutScreen
 import com.ogh.shared.ui.AboutUiState
@@ -27,8 +31,15 @@ import com.ogh.shared.ui.navigation.Screen
 import com.ogh.shared.ui.theme.OghColors
 import com.ogh.shared.ui.theme.OghTheme
 import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.io.File
 import java.net.URI
+import org.aossie.ogh.desktop.media.DesktopPreviewFrame
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 
 /** Shared Compose Desktop root UI wired to [DesktopAppController]. */
 @Composable
@@ -46,6 +57,7 @@ fun DesktopApp(
     val audioSettings by controller.audioSettings.collectAsState()
     val streamMetadata by controller.streamMetadata.collectAsState()
     val capabilities by controller.capabilities.collectAsState()
+    val previewFrame by controller.previewFrame.collectAsState()
     val settingsLoaded by controller.settingsLoaded.collectAsState()
     val navState by controller.navState.collectAsState()
 
@@ -94,7 +106,8 @@ fun DesktopApp(
                             capabilities = capabilities,
                         ),
                         previewContent = { modifier ->
-                            DesktopPreviewPlaceholder(
+                            DesktopPreviewSurface(
+                                previewFrame = previewFrame,
                                 capabilities = capabilities,
                                 modifier = modifier,
                             )
@@ -149,7 +162,11 @@ fun DesktopApp(
                         destinations = destinations,
                         onVideoSettingsChanged = controller::updateVideoSettings,
                         onMetadataChanged = controller::updateStreamMetadata,
-                        onChoosePauseImage = {},
+                        onChoosePauseImage = {
+                            if (capabilities.supportsPauseImagePicker) {
+                                pickPauseImageFile()?.let(controller::updatePauseImage)
+                            }
+                        },
                         onUseDefaultPauseImage = controller::clearPauseImage,
                         onNavigateDestinations = {
                             controller.navigateToConfiguration(Screen.DESTINATIONS)
@@ -191,22 +208,62 @@ fun DesktopApp(
 }
 
 @Composable
-private fun DesktopPreviewPlaceholder(
+private fun DesktopPreviewSurface(
+    previewFrame: DesktopPreviewFrame?,
     capabilities: PlatformCapabilities,
     modifier: Modifier = Modifier,
 ) {
+    val bitmap = remember(previewFrame?.sequence) {
+        previewFrame?.let { frame ->
+            runCatching {
+                val info = ImageInfo(
+                    frame.width,
+                    frame.height,
+                    ColorType.BGRA_8888,
+                    ColorAlphaType.PREMUL,
+                )
+                Image.makeRaster(info, frame.bgraBytes, frame.width * 4).toComposeImageBitmap()
+            }.getOrNull()
+        }
+    }
     Box(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        if (!capabilities.supportsLiveStreaming) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = "Live preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!capabilities.supportsLiveStreaming) {
             Text(
                 text = "No native capture source active",
+                color = OghColors.OnSurfaceMuted,
+            )
+        } else {
+            Text(
+                text = "Starting desktop preview…",
                 color = OghColors.OnSurfaceMuted,
             )
         }
     }
 }
+
+private fun pickPauseImageFile(): String? = runCatching {
+    val dialog = FileDialog(null as Frame?, "Choose Pause Image", FileDialog.LOAD).apply {
+        setFilenameFilter { _, name ->
+            val lower = name.lowercase()
+            lower.endsWith(".png") || lower.endsWith(".jpg") ||
+                lower.endsWith(".jpeg") || lower.endsWith(".webp")
+        }
+        isVisible = true
+    }
+    val dir = dialog.directory
+    val file = dialog.file
+    if (dir != null && file != null) File(dir, file).absolutePath else null
+}.getOrNull()
 
 internal fun isOpenableWebUrl(url: String): Boolean = runCatching {
     val uri = URI(url.trim())

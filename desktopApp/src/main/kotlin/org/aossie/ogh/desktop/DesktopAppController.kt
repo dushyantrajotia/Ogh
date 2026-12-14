@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.aossie.ogh.desktop.media.DesktopPreviewFrame
+import org.aossie.ogh.desktop.media.DesktopPreviewMediaBackend
 
 data class DesktopBuildInfo(
     val versionName: String,
@@ -76,6 +78,9 @@ class DesktopAppController(
 
     val destinationRepository = DestinationRepository()
     val capabilities: StateFlow<PlatformCapabilities> = mediaBackend.capabilities
+    val previewFrame: StateFlow<DesktopPreviewFrame?> =
+        (mediaBackend as? DesktopPreviewMediaBackend)?.previewFrame
+            ?: MutableStateFlow<DesktopPreviewFrame?>(null).asStateFlow()
 
     private val _streamState = MutableStateFlow(StreamState.IDLE)
     val streamState: StateFlow<StreamState> = _streamState.asStateFlow()
@@ -112,8 +117,14 @@ class DesktopAppController(
         mediaBackend.setListener(this)
 
         val loadedSettings = settingsStore.load()
+        val caps = capabilities.value
         _videoSettings.value = loadedSettings.videoSettings
-        _audioSettings.value = loadedSettings.audioSettings
+        _audioSettings.value = loadedSettings.audioSettings.copy(
+            enableMicrophone = loadedSettings.audioSettings.enableMicrophone &&
+                (!caps.supportsLiveStreaming || caps.microphoneAvailable),
+            enableSystemAudio = loadedSettings.audioSettings.enableSystemAudio &&
+                (!caps.supportsLiveStreaming || caps.systemAudioAvailable),
+        )
         _streamMetadata.value = loadedSettings.streamMetadata
 
         destinationRepository.restoreManualDestinations(destinationStore.load())
@@ -124,10 +135,11 @@ class DesktopAppController(
 
         _settingsLoaded.value = true
         syncNavigationWithDestinations()
-        if (!capabilities.value.supportsLiveStreaming) {
-            _statusMessage.value = capabilities.value.unavailableStreamingReason
+        if (!caps.supportsLiveStreaming) {
+            _statusMessage.value = caps.unavailableStreamingReason
                 ?: PlatformCapabilities.DESKTOP_CAPTURE_UNAVAILABLE
         }
+        syncPreviewLifecycle()
     }
 
     /** Releases capture resources and flushes loaded non-secret settings on exit. */
@@ -163,20 +175,24 @@ class DesktopAppController(
             streamState = _streamState.value,
             hasDestinations = destinationRepository.count() > 0,
         )
+        syncPreviewLifecycle()
     }
 
     fun navigateToConfiguration(screen: Screen) {
         _navState.value = _navState.value.navigateToConfiguration(screen, _streamState.value)
+        syncPreviewLifecycle()
     }
 
     fun openEditDestination(id: String) {
         _navState.value = _navState.value.openEditDestination(id, _streamState.value)
+        syncPreviewLifecycle()
     }
 
     fun navigateBack() {
         _navState.value = _navState.value.navigateBack(
             hasDestinations = destinationRepository.count() > 0,
         )
+        syncPreviewLifecycle()
     }
 
     private fun syncNavigationWithDestinations() {
@@ -184,6 +200,17 @@ class DesktopAppController(
             hasDestinations = destinationRepository.count() > 0,
             settingsLoaded = _settingsLoaded.value,
         )
+        syncPreviewLifecycle()
+    }
+
+    private fun syncPreviewLifecycle() {
+        val previewBackend = mediaBackend as? DesktopPreviewMediaBackend ?: return
+        if (!_settingsLoaded.value) return
+        if (_navState.value.currentScreen == Screen.PREVIEW || _streamState.value.locksConfiguration) {
+            previewBackend.updatePreviewConfig(_videoSettings.value)
+        } else {
+            previewBackend.stopPreview()
+        }
     }
 
     // --- Destinations ---
@@ -250,12 +277,18 @@ class DesktopAppController(
         if (!_settingsLoaded.value || _streamState.value.locksConfiguration) return
         _videoSettings.value = settings
         persistSettingsAsync()
+        syncPreviewLifecycle()
     }
 
     fun updateStreamMetadata(metadata: StreamMetadata) {
         if (!_settingsLoaded.value || _streamState.value.locksConfiguration) return
         _streamMetadata.value = metadata
         persistSettingsAsync()
+    }
+
+    fun updatePauseImage(path: String) {
+        if (!capabilities.value.supportsPauseImagePicker) return
+        updateVideoSettings(_videoSettings.value.copy(pauseImageUri = path))
     }
 
     fun clearPauseImage() {

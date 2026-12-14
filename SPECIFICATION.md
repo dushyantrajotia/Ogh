@@ -793,12 +793,16 @@ point sharing `shared/src/commonMain` screens, `OghNavigationState`,
 `SettingsJsonCodec`, `DestinationJsonCodec`, `PlatformCapabilities`, and
 `PlatformMediaBackend`.
 
-- **Capabilities and gating:** Desktop builds start with
+- **Capabilities and gating:** Non-Windows desktop builds start with
   `PlatformCapabilities.desktopFoundation()` and `UnsupportedMediaBackend`.
-  Screen capture, camera capture, microphone, system audio, Go Live, provider
-  OAuth sign-in, orientation lock, keep-screen-awake, and custom pause-image
-  picking remain explicitly disabled/unavailable until platform capture and OS
-  credential backends are implemented.
+  On Windows, `WindowsMediaBackend` activates when `FfmpegExecutable.locate()`
+  finds `ffmpeg.exe` (`OGH_FFMPEG_PATH`, bundled resources, or `PATH`),
+  exposing `gdigrab` screen capture, enumerated `dshow` cameras, live preview
+  frames, single-encode H.264/AAC `-f tee` RTMP/RTMPS publishing, pause slate
+  hiding (`DesktopPauseSlate`), and enumerated microphone/loopback capture.
+  System audio remains explicitly disabled unless a Windows loopback/Stereo Mix
+  input device is enumerated; orientation lock, keep-screen-awake, provider
+  OAuth, and persistent desktop credential storage remain unavailable.
 - **Persistence and security:** `DesktopSettingsStore` persists non-secret
   `AppSettings` atomically as JSON in the user config directory
   (`%APPDATA%\Ogh\app_settings.json` on Windows or `$XDG_CONFIG_HOME/ogh/app_settings.json`
@@ -810,6 +814,18 @@ point sharing `shared/src/commonMain` screens, `OghNavigationState`,
   `PlatformMediaBackend.checkCapturePermissions`, and resource teardown on
   window close. Running `:desktopApp:run --args="--smoke-test"` verifies headless
   startup, persistence, capability gating, and shutdown.
+- **Windows native capture and RTMP publishing (`WindowsMediaBackend`):**
+  When running on Windows with `ffmpeg.exe` available on `PATH`, `OGH_FFMPEG_PATH`,
+  or bundled app resources, `WindowsMediaBackend` enumerates DirectShow cameras,
+  microphones, and detected loopback/Stereo Mix audio devices via
+  `WindowsDeviceCatalog`, captures screen (`gdigrab`) or cameras (`dshow`) for
+  live Compose preview (`DesktopPreviewFrame`) and single-encode H.264/AAC
+  publishing (`FfmpegSingleEncodeSession` with `-f tee` `[f=flv:onfail=ignore]`),
+  supports live source switching and non-destructive Hide/Show Video via
+  `DesktopPauseSlate`, and redacts RTMP endpoints and stream keys from FFmpeg
+  diagnostics (`FfmpegLogRedactor`). System audio stays disabled when no
+  loopback audio input is present, and missing FFmpeg fails explicitly without
+  hidden fallbacks.
 
 ## 17. Change control
 

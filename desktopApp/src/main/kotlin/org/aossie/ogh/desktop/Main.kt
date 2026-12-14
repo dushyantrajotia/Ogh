@@ -11,12 +11,15 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.ogh.shared.domain.Resolution
+import com.ogh.shared.media.PlatformMediaBackend
+import com.ogh.shared.media.UnsupportedMediaBackend
 import com.ogh.shared.ui.navigation.NavTab
 import com.ogh.shared.ui.navigation.Screen
 import java.awt.Dimension
 import java.nio.file.Files
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.aossie.ogh.desktop.media.windows.WindowsMediaBackend
 
 fun main(args: Array<String>) {
     if ("--smoke-test" in args) {
@@ -24,7 +27,9 @@ fun main(args: Array<String>) {
         return
     }
 
-    val controller = DesktopAppController()
+    val controller = DesktopAppController(
+        mediaBackend = createDesktopMediaBackend(),
+    )
     val buildInfo = DesktopBuildInfo.load()
 
     application {
@@ -114,5 +119,14 @@ internal fun runHeadlessSmokeTest() = runBlocking {
         println("Desktop smoke test passed")
     } finally {
         tempDir.toFile().deleteRecursively()
+    }
+}
+
+private fun createDesktopMediaBackend(): PlatformMediaBackend {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return if (os.contains("win")) {
+        WindowsMediaBackend()
+    } else {
+        UnsupportedMediaBackend()
     }
 }

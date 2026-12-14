@@ -544,3 +544,35 @@ Desktop startup, navigation, settings persistence, and media-backend lifecycle
 are verified in CI without OS-specific capture dependencies, while Android's
 `ScreenCaptureService` and Keystore storage remain untouched and manual stream
 keys are never written in plaintext on desktop.
+
+## ADR-020: Single-encode FFmpeg tee fan-out and DirectShow/GDI capture on Windows
+
+Status: accepted
+
+### Context
+
+Issue #20 requires Windows screen/window and camera capture, microphone and
+permitted desktop audio, live preview, H.264/AAC encoding, and direct
+multi-destination RTMP/RTMPS publishing while preserving Ogh's single-encode
+and non-destructive Hide Video / source-switching invariants.
+
+### Decision
+
+Implement `FfmpegSingleEncodeSession` in `:desktopApp` feeding raw BGRA video
+frames (`pipe:0`) and continuous 16-bit PCM audio (`tcp://127.0.0.1:<port>`)
+into one `ffmpeg` `libx264` + `aac` process fanned out across destinations via
+`-f tee` (`[f=flv:onfail=ignore]`). On Windows, `WindowsMediaBackend` captures
+screen (`gdigrab`) and enumerated `dshow` cameras/microphones/loopback inputs,
+publishes preview frames via `DesktopPreviewFrame`, switches sources and
+`DesktopPauseSlate` frames in the feeder without tearing down RTMP outputs, and
+redacts RTMP URLs/stream keys (`FfmpegLogRedactor`) from all diagnostics.
+If `ffmpeg.exe` or a loopback audio device is absent, capabilities remain
+explicitly disabled without silent fallbacks.
+
+### Consequences
+
+Multi-destination RTMP publishing, Hide Video, and live source switching share
+one H.264/AAC encoder without duplicating capture or reconnecting healthy
+destinations. Windows desktop audio capture requires a DirectShow loopback or
+Stereo Mix device until dedicated WASAPI loopback capture is added; missing
+FFmpeg binaries fail explicitly in `PlatformCapabilities`.
