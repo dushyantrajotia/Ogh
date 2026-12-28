@@ -1209,14 +1209,25 @@ internal suspend fun runPreparedServiceStartup(
 
         repeat(maxAttempts) {
             if (isServiceReady()) {
-                handedOff = true
-                onServiceReady()
+                try {
+                    onServiceReady()
+                    handedOff = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    runCatching { stopService() }
+                    onPreparationFailed(
+                        error.message?.takeIf(String::isNotBlank)
+                            ?: "Failed to start streaming service",
+                        true,
+                    )
+                }
                 return
             }
             delayStep()
         }
 
-        stopService()
+        runCatching { stopService() }
         onPreparationFailed("Failed to start streaming service", true)
     } catch (cancelled: CancellationException) {
         if (!handedOff) {

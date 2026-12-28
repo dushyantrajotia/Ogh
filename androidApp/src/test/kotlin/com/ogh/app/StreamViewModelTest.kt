@@ -440,7 +440,6 @@ class StreamViewModelTest {
     }
 
     @Test
-    @Test
     fun startPreparedStream_clearsProviderEndpointsAndLocksWhenServiceMissing() {
         val vm = StreamViewModel()
         vm.addProviderDestination(StreamingProvider.TWITCH)
@@ -600,6 +599,74 @@ class StreamViewModelTest {
         assertEquals(1, readyCalls)
         assertEquals(0, stopCalls)
         assertEquals(StreamState.PREPARING, vm.streamState.value)
+    }
+
+    @Test
+    fun preparedServiceStartup_stopsServiceAndRecoversWhenOnServiceReadyThrows() = runTest {
+        val vm = StreamViewModel()
+        vm.addProviderDestination(StreamingProvider.TWITCH)
+        assertTrue(vm.beginPreparing())
+        var stopCalls = 0
+
+        runPreparedServiceStartup(
+            resolveEndpoints = {
+                mapOf(DestinationType.TWITCH_OAUTH to "rtmp://live.twitch.tv/app/secret-key")
+            },
+            onEndpointsResolved = vm::setProviderEndpoints,
+            startService = {},
+            stopService = { stopCalls += 1 },
+            isServiceReady = { true },
+            onServiceReady = { error("Foreground promotion failed") },
+            onPreparationFailed = { message, isError ->
+                vm.preparationFailed(message, isError = isError)
+            },
+            delayStep = {},
+            maxAttempts = 3,
+        )
+
+        assertEquals(StreamState.ERROR, vm.streamState.value)
+        assertEquals("Foreground promotion failed", vm.statusMessage.value)
+        assertFalse(vm.streamState.value.locksConfiguration)
+        assertTrue(vm.enabledStreamEndpoints().isEmpty())
+        assertEquals(1, stopCalls)
+        assertTrue(vm.beginPreparing())
+    }
+
+    @Test
+    fun preparedServiceStartup_stopsServiceAndRecoversWhenOnServiceReadyCancels() = runTest {
+        val vm = StreamViewModel()
+        vm.addProviderDestination(StreamingProvider.YOUTUBE)
+        assertTrue(vm.beginPreparing())
+        var stopCalls = 0
+        var cancelledAsExpected = false
+
+        try {
+            runPreparedServiceStartup(
+                resolveEndpoints = {
+                    mapOf(DestinationType.YOUTUBE_OAUTH to "rtmps://a.rtmps.youtube.com/live2/secret-key")
+                },
+                onEndpointsResolved = vm::setProviderEndpoints,
+                startService = {},
+                stopService = { stopCalls += 1 },
+                isServiceReady = { true },
+                onServiceReady = { throw CancellationException("Cancelled during handoff") },
+                onPreparationFailed = { message, isError ->
+                    vm.preparationFailed(message, isError = isError)
+                },
+                delayStep = {},
+                maxAttempts = 3,
+            )
+        } catch (cancelled: CancellationException) {
+            cancelledAsExpected = true
+        }
+
+        assertTrue(cancelledAsExpected)
+        assertEquals(1, stopCalls)
+        assertEquals(StreamState.IDLE, vm.streamState.value)
+        assertEquals("Streaming preparation was cancelled", vm.statusMessage.value)
+        assertFalse(vm.streamState.value.locksConfiguration)
+        assertTrue(vm.enabledStreamEndpoints().isEmpty())
+        assertTrue(vm.beginPreparing())
     }
 
     @Test

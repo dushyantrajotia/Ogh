@@ -166,11 +166,16 @@ class ScreenCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.i(TAG, "Service started")
-        startForegroundNotification(
-            usesMediaProjection = intent?.getBooleanExtra(EXTRA_USES_MEDIA_PROJECTION, false) == true,
-            usesCamera = intent?.getBooleanExtra(EXTRA_USES_CAMERA, false) == true,
-            usesMicrophone = intent?.getBooleanExtra(EXTRA_USES_MICROPHONE, false) == true,
-        )
+        runCatching {
+            startForegroundNotification(
+                usesMediaProjection = intent?.getBooleanExtra(EXTRA_USES_MEDIA_PROJECTION, false) == true,
+                usesCamera = intent?.getBooleanExtra(EXTRA_USES_CAMERA, false) == true,
+                usesMicrophone = intent?.getBooleanExtra(EXTRA_USES_MICROPHONE, false) == true,
+            )
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to promote service to foreground on start", error)
+            stopSelf()
+        }
         // A MediaProjection grant cannot be recreated after process death.
         return START_NOT_STICKY
     }
@@ -372,15 +377,15 @@ class ScreenCaptureService : Service() {
             return false
         }
 
-        startForegroundNotification(
-            usesMediaProjection = needsProjection,
-            usesCamera = selectedVideoSource.usesCamera,
-            usesMicrophone = micEnabled,
-        )
         if (multiStream.isStreaming) stopStream()
         closeScreenSource()
         clearMediaProjection()
         return try {
+            startForegroundNotification(
+                usesMediaProjection = needsProjection,
+                usesCamera = selectedVideoSource.usesCamera,
+                usesMicrophone = micEnabled,
+            )
             val projection = if (needsProjection) {
                 mediaProjectionManager.getMediaProjection(resultCode!!, data!!)
                     ?: run {

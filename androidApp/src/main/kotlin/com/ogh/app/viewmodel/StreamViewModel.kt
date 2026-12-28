@@ -320,39 +320,48 @@ class StreamViewModel(
         }
 
         // RootEncoder's MultiStream creates one RTMP client per enabled destination.
-        service.configureDestinations(endpoints.size)
-        val prepared = service.prepareStream(
-            resultCode,
-            data,
-            _videoSettings.value,
-            _audioSettings.value,
-        )
-        if (!prepared) {
-            preparationFailed("Failed to prepare capture source")
-            log(Subsystems.ENCODER, LogLevel.ERROR, "Failed to prepare stream encoders")
-            service.abortPreparation()
-            return
-        }
+        try {
+            service.configureDestinations(endpoints.size)
+            val prepared = service.prepareStream(
+                resultCode,
+                data,
+                _videoSettings.value,
+                _audioSettings.value,
+            )
+            if (!prepared) {
+                preparationFailed("Failed to prepare capture source")
+                log(Subsystems.ENCODER, LogLevel.ERROR, "Failed to prepare stream encoders")
+                service.abortPreparation()
+                return
+            }
 
-        log(
-            Subsystems.RTMP,
-            LogLevel.INFO,
-            "Starting stream to ${endpoints.size} enabled destination(s)",
-        )
-        streamStartTimeMs = System.currentTimeMillis()
+            log(
+                Subsystems.RTMP,
+                LogLevel.INFO,
+                "Starting stream to ${endpoints.size} enabled destination(s)",
+            )
+            streamStartTimeMs = System.currentTimeMillis()
 
-        service.bindDestinationStatusListener(
-            destinationStatusListenerFor(targets.map(PlannedEndpoint::destinationId)),
-        )
-
-        if (!service.startStreams(endpoints)) {
-            streamStartTimeMs = 0
-
-            preparationFailed(
-                "Failed to start all stream destinations",
+            service.bindDestinationStatusListener(
+                destinationStatusListenerFor(targets.map(PlannedEndpoint::destinationId)),
             )
 
-            service.abortPreparation()
+            if (!service.startStreams(endpoints)) {
+                streamStartTimeMs = 0
+
+                preparationFailed(
+                    "Failed to start all stream destinations",
+                )
+
+                service.abortPreparation()
+            }
+        } catch (error: Exception) {
+            streamStartTimeMs = 0
+            preparationFailed(
+                error.message?.takeIf(String::isNotBlank) ?: "Failed to prepare capture source",
+            )
+            log(Subsystems.SERVICE, LogLevel.ERROR, "Unexpected failure during stream preparation")
+            runCatching { service.abortPreparation() }
         }
     }
 
