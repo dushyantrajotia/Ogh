@@ -1,7 +1,7 @@
-package org.aossie.ogh
+package com.ogh.app
 
-import org.aossie.ogh.data.AppSettingsStore
-import org.aossie.ogh.viewmodel.StreamViewModel
+import com.ogh.app.data.AppSettingsStore
+import com.ogh.app.viewmodel.StreamViewModel
 import com.ogh.shared.domain.AppSettings
 import com.ogh.shared.domain.AudioSettings
 import com.ogh.shared.domain.LatencyMode
@@ -440,6 +440,7 @@ class StreamViewModelTest {
     }
 
     @Test
+    @Test
     fun startPreparedStream_clearsProviderEndpointsAndLocksWhenServiceMissing() {
         val vm = StreamViewModel()
         vm.addProviderDestination(StreamingProvider.TWITCH)
@@ -599,6 +600,19 @@ class StreamViewModelTest {
         assertEquals(1, readyCalls)
         assertEquals(0, stopCalls)
         assertEquals(StreamState.PREPARING, vm.streamState.value)
+    }
+
+    @Test
+    fun onAuthSuccess_doesNotOverwriteLiveStatusMessage() {
+        val vm = StreamViewModel()
+        vm.beginPreparing()
+        vm.onConnectionSuccess()
+        assertEquals("Live", vm.statusMessage.value)
+
+        vm.onAuthSuccess()
+
+        assertEquals(StreamState.STREAMING, vm.streamState.value)
+        assertEquals("Live", vm.statusMessage.value)
     }
 }
 

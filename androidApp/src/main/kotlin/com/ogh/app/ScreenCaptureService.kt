@@ -1,4 +1,4 @@
-package org.aossie.ogh
+package com.ogh.app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -665,6 +665,12 @@ class ScreenCaptureService : Service() {
                 require(resultCode != null && data != null) {
                     "Screen capture permission is required for system audio"
                 }
+
+                startForegroundNotification(
+                    usesMediaProjection = true,
+                    usesCamera = selectedVideoSource.usesCamera,
+                    usesMicrophone = previousMicrophone,
+                )
 
                 val projection =
                     mediaProjectionManager.getMediaProjection(resultCode, data)

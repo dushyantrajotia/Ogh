@@ -1,4 +1,4 @@
-package org.aossie.ogh.testing
+package com.ogh.app.testing
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -43,7 +43,9 @@ class OrientationLockTest {
 
             driver.startStream()
             assertAwait(sink.awaitPublish(60_000)) { "Sink never published: ${sink.snapshot()}" }
-            assertAwait(sink.awaitVideoFrames(30, 45_000)) { "Sink missing initial frames: ${sink.snapshot()}" }
+            assertAwait(sink.awaitVideoFrames(30, 45_000, requireKeyframe = true)) {
+                "Sink missing initial frames: ${sink.snapshot()}"
+            }
 
             val before = sink.snapshot()
             val headerBefore = requireNotNull(before.sequenceHeader) { "Missing AVC header: $before" }
