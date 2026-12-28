@@ -174,10 +174,24 @@ class ScreenCaptureService : Service() {
             )
         }.onFailure { error ->
             Log.e(TAG, "Failed to promote service to foreground on start", error)
-            stopSelf()
+            handleForegroundStartFailure(error)
         }
         // A MediaProjection grant cannot be recreated after process death.
         return START_NOT_STICKY
+    }
+
+    @Synchronized
+    private fun handleForegroundStartFailure(error: Throwable) {
+        if (sessionPrepared || (::multiStream.isInitialized && multiStream.isStreaming)) {
+            val callback = connectionCallback
+            finishSession()
+            callback?.onConnectionFailed(
+                error.message?.takeIf(String::isNotBlank)
+                    ?: "Failed to promote streaming service",
+            )
+        } else {
+            stopSelf()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
